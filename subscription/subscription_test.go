@@ -460,6 +460,55 @@ func TestRefusedNewCardsDoNotExtend(t *testing.T) {
 	}
 }
 
+// Le refus de la nouvelle carte peut arriver plus tard, dans une autre passe : le
+// dernier essai prévu reste dû, à sa date.
+func TestLateRefusalOfANewCardKeepsTheSchedule(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	w.at(2027, 2, 28, 11)
+	w.api.Set(sumuptest.Mode{Decline: true})
+	for _, d := range []time.Duration{24, 72, 1} {
+		w.ok(w.tick())
+		w.wait(d * time.Hour)
+	}
+	before := w.sub()
+	if before.Attempts != 3 {
+		t.Fatalf("%+v", before)
+	}
+	w.api.Set(sumuptest.Mode{Processing: true})
+	f, err := w.e.ChangeCard(ctx, "alice", "")
+	w.ok(err)
+	w.api.Fill(f.CheckoutID)
+	w.ok(w.e.Notified(ctx, f.CheckoutID))
+	w.api.Set(sumuptest.Mode{Decline: true})
+	w.wait(time.Hour)
+	w.ok(w.tick())
+	if s := w.sub(); s.Status != subscription.PastDue || s.Attempts != 3 || !s.NextChargeAt.Equal(*before.NextChargeAt) {
+		t.Fatalf("avant %+v, après %+v", before, s)
+	}
+	w.wait(118 * time.Hour)
+	w.ok(w.tick())
+	if s := w.sub(); s.Status != subscription.Ended || s.PlannedChargeAt != nil {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestReplacementCardNotSaved(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	old := w.sub().CardToken
+	w.api.Set(sumuptest.Mode{LoseCard: true})
+	f, err := w.e.ChangeCard(ctx, "alice", "")
+	w.ok(err)
+	w.api.Fill(f.CheckoutID)
+	if _, err := w.e.Confirm(ctx, "alice", f.PaymentID); !errors.Is(err, subscription.ErrCardNotSaved) {
+		t.Fatal(err)
+	}
+	if s := w.sub(); s.CardToken != old || s.Status != subscription.Active {
+		t.Fatalf("%+v", s)
+	}
+}
+
 func TestCardNotSaved(t *testing.T) {
 	w := setup(t, nil)
 	w.api.Set(sumuptest.Mode{LoseCard: true})

@@ -163,7 +163,7 @@ func (e *Engine) cardSaved(ctx context.Context, sub *Subscription, p *Payment, c
 			if c.Token == co.Instrument.Token {
 				card = c
 			}
-		} else if c.Active && c.Created >= card.Created { // à défaut, la plus récente
+		} else if c.Active && c.Token != sub.CardToken && c.Created >= card.Created { // à défaut, la plus récente
 			card = c
 		}
 	}
@@ -184,7 +184,7 @@ func (e *Engine) cardSaved(ctx context.Context, sub *Subscription, p *Payment, c
 			// Un essai de plus, tout de suite. Refusé, il ne change pas la suite prévue :
 			// enchaîner les cartes ne repousse pas la fin.
 			if sub.NextChargeAt != nil && sub.NextChargeAt.After(now) {
-				sub.planned = sub.NextChargeAt
+				sub.PlannedChargeAt = sub.NextChargeAt
 			}
 			sub.NextChargeAt = &now
 		}
@@ -386,7 +386,7 @@ func (e *Engine) renew(sub *Subscription, p *Payment) {
 	}
 	end := sub.nextPeriod(start)
 	sub.PeriodStart, sub.PeriodEnd, sub.NextChargeAt = &start, &end, &end
-	sub.Status, sub.Attempts = Active, 0
+	sub.Status, sub.Attempts, sub.PlannedChargeAt = Active, 0, nil
 	p.PeriodStart, p.PeriodEnd = &start, &end
 }
 
@@ -435,8 +435,8 @@ func (e *Engine) refused(ctx context.Context, sub *Subscription, p *Payment) err
 		return e.closePayment(ctx, p, Failed)
 	}
 	// Terminé : premier débit refusé, résilié, ou essais épuisés.
-	planned := sub.planned
-	sub.planned = nil
+	planned := sub.PlannedChargeAt
+	sub.PlannedChargeAt = nil
 	over := sub.Status == Starting || sub.CancelAtEnd || (planned == nil && sub.Attempts >= len(e.cfg.Retries))
 	old := *sub
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -477,7 +477,7 @@ func (e *Engine) refused(ctx context.Context, sub *Subscription, p *Payment) err
 // end termine l'abonnement et oublie la carte.
 func (e *Engine) end(ctx context.Context, sub *Subscription, unpaid bool) error {
 	old, token := *sub, sub.CardToken
-	sub.Status, sub.NextChargeAt = Ended, nil
+	sub.Status, sub.NextChargeAt, sub.PlannedChargeAt = Ended, nil, nil
 	sub.CardToken, sub.CardLast4, sub.CardType = "", "", ""
 	if err := save(e.db.WithContext(ctx), sub); err != nil {
 		*sub = old

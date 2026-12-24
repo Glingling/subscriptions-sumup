@@ -45,12 +45,13 @@ type Subscription struct {
 	Months      int    `gorm:"not null;default:0"`
 	Days        int    `gorm:"not null;default:0"`
 
-	Anchor       int        `gorm:"not null;default:0"` // jour du mois d'origine
-	PeriodStart  *time.Time // période payée
-	PeriodEnd    *time.Time
-	NextChargeAt *time.Time `gorm:"index"`
-	Attempts     int        `gorm:"not null;default:0"` // refus depuis l'échéance
-	CancelAtEnd  bool       `gorm:"not null;default:false"`
+	Anchor          int        `gorm:"not null;default:0"` // jour du mois d'origine
+	PeriodStart     *time.Time // période payée
+	PeriodEnd       *time.Time
+	NextChargeAt    *time.Time `gorm:"index"`
+	PlannedChargeAt *time.Time // essai déjà prévu quand une nouvelle carte est essayée avant
+	Attempts        int        `gorm:"not null;default:0"` // refus depuis l'échéance
+	CancelAtEnd     bool       `gorm:"not null;default:false"`
 
 	// Le jeton ne sert qu'avec la clé SumUp du marchand.
 	CardToken string `gorm:"type:varchar(100);not null;default:''" json:"-"`
@@ -61,8 +62,6 @@ type Subscription struct {
 	LockUntil *time.Time `json:"-"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
-
-	planned *time.Time // essai prévu avant qu'une nouvelle carte soit essayée
 }
 
 func (Subscription) TableName() string { return "billing_subscriptions" }

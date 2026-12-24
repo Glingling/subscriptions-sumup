@@ -34,6 +34,7 @@ CREATE TABLE billing_subscriptions (
     period_start timestamp with time zone,
     period_end timestamp with time zone,
     next_charge_at timestamp with time zone,
+    planned_charge_at timestamp with time zone, -- depuis v0.2.0
     attempts bigint DEFAULT 0 NOT NULL,
     cancel_at_end boolean DEFAULT false NOT NULL,
     card_token character varying(100) DEFAULT ''::character varying NOT NULL,

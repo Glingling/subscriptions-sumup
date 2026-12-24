@@ -70,6 +70,11 @@ go test ./...                                        # SQLite
 TEST_POSTGRES_DSN="host=… user=… …" go test ./...    # Postgres
 ```
 
+## Mises à jour
+
+- v0.2.0 : `billing_subscriptions` gagne `planned_charge_at timestamptz`. `Migrate`
+  l'ajoute ; avec ses propres migrations SQL, l'ajouter avant de déployer.
+
 ## Licence
 
 [MIT](LICENSE)
