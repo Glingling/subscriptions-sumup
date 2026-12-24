@@ -222,7 +222,8 @@ func (e *Engine) Close(ctx context.Context, owner string) error {
 // Paid veut dire que la carte est gardée et la première période payée. S'il reste
 // Pending alors que le Payment relu est Paid, la carte est gardée et le premier
 // débit attend la banque. Après ChangeCard, seule la carte est concernée : l'état
-// d'un éventuel retard se lit avec Get.
+// d'un éventuel retard se lit avec Get. ErrCardNotSaved est définitif : ce paiement
+// est clos, une carte gardée en retard par SumUp n'est ni utilisée ni débitée.
 func (e *Engine) Confirm(ctx context.Context, owner, paymentID string) (string, error) {
 	p, err := e.payment(ctx, "id = ? AND owner = ?", paymentID, owner)
 	if err != nil {
@@ -231,7 +232,7 @@ func (e *Engine) Confirm(ctx context.Context, owner, paymentID string) (string, 
 	if p == nil {
 		return "", ErrUnknownPayment
 	}
-	return e.sync(ctx, p, true)
+	return e.sync(ctx, p, true, true)
 }
 
 // Notified relit le checkout annoncé par le webhook. Un checkout qui n'est pas à
@@ -244,7 +245,7 @@ func (e *Engine) Notified(ctx context.Context, checkoutID string) error {
 	if err != nil || p == nil {
 		return err
 	}
-	_, err = e.sync(ctx, p, true)
+	_, err = e.sync(ctx, p, true, false)
 	return err
 }
 
@@ -301,7 +302,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if _, err := e.sync(ctx, &forms[i], false); err != nil && !errors.Is(err, ErrBusy) {
+		if _, err := e.sync(ctx, &forms[i], false, false); err != nil && !errors.Is(err, ErrBusy) {
 			errs = append(errs, err)
 		}
 	}

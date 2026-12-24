@@ -526,6 +526,75 @@ func TestCardNotSaved(t *testing.T) {
 	w.expect(subscription.None, 0, "")
 }
 
+// Le client a lu « refusé » : une carte gardée en retard ne démarre rien.
+func TestCardSavedAfterRefusal(t *testing.T) {
+	w := setup(t, nil)
+	w.api.Set(sumuptest.Mode{LoseCard: true})
+	f, err := w.e.Subscribe(ctx, "alice", "", monthly)
+	w.ok(err)
+	w.api.Fill(f.CheckoutID)
+	if _, err := w.e.Confirm(ctx, "alice", f.PaymentID); !errors.Is(err, subscription.ErrCardNotSaved) {
+		t.Fatal(err)
+	}
+	w.api.Set(sumuptest.Mode{})
+	w.api.SaveCard(f.CheckoutID)
+	w.ok(w.e.Notified(ctx, f.CheckoutID))
+	w.wait(50 * time.Minute)
+	w.ok(w.tick())
+	if st, err := w.e.Confirm(ctx, "alice", f.PaymentID); err != nil || st != subscription.Failed {
+		t.Fatalf("%s %v", st, err)
+	}
+	if n := w.api.Payments(); n != 0 {
+		t.Fatalf("%d débits après un refus", n)
+	}
+	w.expect(subscription.None, 0, "")
+	w.subscribe() // et le client peut recommencer
+	if n := w.api.Payments(); n != 1 {
+		t.Fatalf("%d débits", n)
+	}
+}
+
+// Même retard à un changement de carte : l'ancienne reste en service.
+func TestReplacementSavedAfterRefusal(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	old := w.sub().CardToken
+	w.api.Set(sumuptest.Mode{LoseCard: true})
+	f, err := w.e.ChangeCard(ctx, "alice", "")
+	w.ok(err)
+	w.api.Fill(f.CheckoutID)
+	if _, err := w.e.Confirm(ctx, "alice", f.PaymentID); !errors.Is(err, subscription.ErrCardNotSaved) {
+		t.Fatal(err)
+	}
+	w.api.Set(sumuptest.Mode{})
+	w.api.SaveCard(f.CheckoutID)
+	w.wait(50 * time.Minute)
+	w.ok(w.tick())
+	if s := w.sub(); s.CardToken != old || s.Status != subscription.Active {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// Une notification arrivée avant la carte ne condamne pas le paiement.
+func TestNotifiedBeforeCardSaved(t *testing.T) {
+	w := setup(t, nil)
+	w.api.Set(sumuptest.Mode{LoseCard: true})
+	f, err := w.e.Subscribe(ctx, "alice", "", monthly)
+	w.ok(err)
+	w.api.Fill(f.CheckoutID)
+	if err := w.e.Notified(ctx, f.CheckoutID); !errors.Is(err, subscription.ErrCardNotSaved) {
+		t.Fatal(err)
+	}
+	w.api.Set(sumuptest.Mode{})
+	w.api.SaveCard(f.CheckoutID)
+	if st, err := w.e.Confirm(ctx, "alice", f.PaymentID); err != nil || st != subscription.Paid {
+		t.Fatalf("%s %v", st, err)
+	}
+	if n := w.api.Payments(); n != 1 {
+		t.Fatalf("%d débits", n)
+	}
+}
+
 func TestPaymentByCheckout(t *testing.T) {
 	w := setup(t, nil)
 	f, err := w.e.Subscribe(ctx, "alice", "", monthly)

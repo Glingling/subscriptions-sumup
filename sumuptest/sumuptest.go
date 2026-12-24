@@ -112,6 +112,21 @@ func (s *Server) Fill(id string) {
 	}
 }
 
+// SaveCard garde après coup la carte d'un formulaire rempli avec LoseCard, comme
+// le ferait SumUp avec du retard.
+func (s *Server) SaveCard(id string) {
+	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.checkouts[id]
+	if c == nil || c.status != sumup.Paid || c.purpose != sumup.PurposeSetup || c.token != "" {
+		s.t.Fatalf("sumuptest: pas de carte en retard pour %q", id)
+	}
+	s.n++
+	c.token = fmt.Sprintf("card-%d", s.n)
+	s.cards[c.customer] = append(s.cards[c.customer], c.token)
+}
+
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

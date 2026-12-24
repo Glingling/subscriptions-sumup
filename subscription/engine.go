@@ -67,7 +67,9 @@ func (e *Engine) closeCheckout(ctx context.Context, id string) (*sumup.Checkout,
 // ------------------------------------------------------------------ formulaires
 
 // sync aligne un paiement sur son état chez SumUp et en applique les effets.
-func (e *Engine) sync(ctx context.Context, p *Payment, wait bool) (string, error) {
+// answered : le résultat est rendu au client, une carte non gardée l'est alors
+// pour de bon. Sinon (webhook, passe), SumUp a peut-être juste du retard.
+func (e *Engine) sync(ctx context.Context, p *Payment, wait, answered bool) (string, error) {
 	if !e.Enabled() {
 		return "", ErrDisabled
 	}
@@ -86,6 +88,9 @@ func (e *Engine) sync(ctx context.Context, p *Payment, wait bool) (string, error
 		}
 		if p.Status == Pending {
 			if err := e.readForm(ctx, sub, p); err != nil {
+				if answered && errors.Is(err, ErrCardNotSaved) {
+					return errors.Join(err, e.closePayment(ctx, p, Failed))
+				}
 				return errors.Join(err, e.recheckLater(ctx, p))
 			}
 		}
