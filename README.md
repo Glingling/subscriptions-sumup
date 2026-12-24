@@ -69,3 +69,7 @@ d'indispensable ne doit en dépendre. Dans `Hooks.Paid`, n'utiliser que `tx`.
 go test ./...                                        # SQLite
 TEST_POSTGRES_DSN="host=… user=… …" go test ./...    # Postgres
 ```
+
+## Licence
+
+[MIT](LICENSE)
