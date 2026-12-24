@@ -40,7 +40,9 @@ var (
 	ErrInProgress = errors.New("un paiement est déjà en cours")
 	// ErrRefused : la carte est refusée, rien n'est payé.
 	ErrRefused = errors.New("paiement refusé")
-	ErrBusy    = errors.New("facturation occupée, réessayer")
+	// ErrCardNotSaved : le formulaire est rempli mais SumUp n'a gardé aucune carte.
+	ErrCardNotSaved = errors.New("carte non enregistrée par SumUp")
+	ErrBusy         = errors.New("facturation occupée, réessayer")
 )
 
 // Offer est ce qu'on vend : un montant par période, en mois ou en jours.

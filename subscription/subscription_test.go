@@ -369,6 +369,114 @@ func TestFirstChargeRefused(t *testing.T) {
 	w.expect(subscription.Ended, 0, "card ended!1")
 }
 
+// SumUp refuse de créer le checkout : un refus, pas une attente sans fin.
+func TestRejectedCheckoutIsARefusal(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	w.at(2027, 2, 28, 11)
+	w.api.Set(sumuptest.Mode{NoCheckout: 422})
+	w.ok(w.tick())
+	w.expect(subscription.PastDue, 1, "card paid refused")
+	if _, _, err := w.e.Charge(ctx, "alice", subscription.Quote{AmountCents: 100}, false); !errors.Is(err, subscription.ErrRefused) {
+		t.Fatal(err)
+	}
+	w.api.Set(sumuptest.Mode{})
+	w.wait(25 * time.Hour)
+	w.ok(w.tick())
+	w.expect(subscription.Active, 2, "card paid refused paid")
+
+	// Une panne à la création n'en est toujours pas un.
+	w = setup(t, nil)
+	w.subscribe()
+	w.at(2027, 2, 28, 11)
+	w.api.Set(sumuptest.Mode{NoCheckout: 503})
+	if w.tick() == nil {
+		t.Fatal("panne tue")
+	}
+	w.expect(subscription.Active, 1, "card paid")
+}
+
+// Un checkout que SumUp ne connaît plus bloque un jour, pas pour toujours.
+func TestVanishedCheckout(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	w.at(2027, 2, 28, 11)
+	w.api.Set(sumuptest.Mode{Processing: true})
+	w.ok(w.tick())
+	ps, _ := w.e.Payments(ctx, "alice")
+	w.api.Set(sumuptest.Mode{})
+	w.api.Forget(ps[0].CheckoutID)
+	w.wait(12 * time.Hour)
+	if w.tick() == nil {
+		t.Fatal("disparition tue")
+	}
+	w.expect(subscription.Active, 1, "card paid")
+	w.wait(13 * time.Hour)
+	w.ok(w.tick())
+	w.expect(subscription.PastDue, 1, "card paid refused")
+	w.wait(25 * time.Hour)
+	w.ok(w.tick())
+	w.expect(subscription.Active, 2, "card paid refused paid")
+
+	// Un formulaire disparu expire, et n'empêche pas de supprimer le compte.
+	f, err := w.e.ChangeCard(ctx, "alice", "")
+	w.ok(err)
+	w.api.Forget(f.CheckoutID)
+	w.wait(2 * time.Hour)
+	w.ok(w.tick())
+	if st, err := w.e.Confirm(ctx, "alice", f.PaymentID); err != nil || st != subscription.Expired {
+		t.Fatalf("%s %v", st, err)
+	}
+	f, err = w.e.ChangeCard(ctx, "alice", "")
+	w.ok(err)
+	w.api.Forget(f.CheckoutID)
+	w.ok(w.e.Close(ctx, "alice"))
+}
+
+// Enchaîner des cartes refusées ne repousse pas la fin de l'abonnement.
+func TestRefusedNewCardsDoNotExtend(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	w.at(2027, 2, 28, 11)
+	w.api.Set(sumuptest.Mode{Decline: true})
+	w.ok(w.tick())
+	for _, d := range []time.Duration{24, 72, 120} {
+		before := w.sub()
+		for range 3 {
+			w.wait(time.Hour)
+			f, err := w.e.ChangeCard(ctx, "alice", "")
+			w.ok(err)
+			w.api.Fill(f.CheckoutID)
+			w.ok(w.e.Notified(ctx, f.CheckoutID))
+			if s := w.sub(); s.Status != subscription.PastDue || s.Attempts != before.Attempts || !s.NextChargeAt.Equal(*before.NextChargeAt) {
+				t.Fatalf("avant %+v, après %+v", before, s)
+			}
+		}
+		w.wait((d - 3) * time.Hour)
+		w.ok(w.tick())
+	}
+	if s := w.sub(); s.Status != subscription.Ended {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestCardNotSaved(t *testing.T) {
+	w := setup(t, nil)
+	w.api.Set(sumuptest.Mode{LoseCard: true})
+	f, err := w.e.Subscribe(ctx, "alice", "", monthly)
+	w.ok(err)
+	w.api.Fill(f.CheckoutID)
+	if _, err := w.e.Confirm(ctx, "alice", f.PaymentID); !errors.Is(err, subscription.ErrCardNotSaved) {
+		t.Fatal(err)
+	}
+	w.wait(2 * time.Hour)
+	w.ok(w.tick())
+	if st, err := w.e.Confirm(ctx, "alice", f.PaymentID); err != nil || st != subscription.Failed {
+		t.Fatalf("%s %v", st, err)
+	}
+	w.expect(subscription.None, 0, "")
+}
+
 func TestPaymentByCheckout(t *testing.T) {
 	w := setup(t, nil)
 	f, err := w.e.Subscribe(ctx, "alice", "", monthly)

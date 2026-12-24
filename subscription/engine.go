@@ -121,6 +121,9 @@ func (e *Engine) readForm(ctx context.Context, sub *Subscription, p *Payment) er
 		return nil
 	}
 	co, err := e.api.Checkout(ctx, p.CheckoutID)
+	if sumup.NotFound(err) && late {
+		return e.closePayment(ctx, p, Expired)
+	}
 	if err != nil {
 		return err
 	}
@@ -138,7 +141,12 @@ func (e *Engine) readForm(ctx context.Context, sub *Subscription, p *Payment) er
 		return err
 	}
 	if p.Kind == KindCard {
-		return e.cardSaved(ctx, sub, p, co)
+		err := e.cardSaved(ctx, sub, p, co)
+		if late && errors.Is(err, ErrCardNotSaved) {
+			e.log.Warn("abonnement : formulaire abandonné", "owner", sub.Owner, "err", err)
+			return e.closePayment(ctx, p, Failed)
+		}
+		return err
 	}
 	return e.apply(ctx, sub, p, co, nil)
 }
@@ -163,7 +171,7 @@ func (e *Engine) cardSaved(ctx context.Context, sub *Subscription, p *Payment, c
 		card.Token = co.Instrument.Token
 	}
 	if !sumup.ValidID(card.Token) {
-		return fmt.Errorf("paiement %s : SumUp n'a pas gardé la carte", p.ID)
+		return fmt.Errorf("paiement %s : %w", p.ID, ErrCardNotSaved)
 	}
 	old := sub.CardToken
 	err = e.apply(ctx, sub, p, co, func() {
@@ -172,8 +180,13 @@ func (e *Engine) cardSaved(ctx context.Context, sub *Subscription, p *Payment, c
 		if p.Offer != nil && !sub.Live() {
 			sub.setOffer(*p.Offer)
 			sub.Status, sub.Attempts, sub.CancelAtEnd, sub.NextChargeAt = Starting, 0, false, &now
-		} else if sub.Status == PastDue { // le retard repart aussitôt
-			sub.Attempts, sub.NextChargeAt = 0, &now
+		} else if sub.Status == PastDue {
+			// Un essai de plus, tout de suite. Refusé, il ne change pas la suite prévue :
+			// enchaîner les cartes ne repousse pas la fin.
+			if sub.NextChargeAt != nil && sub.NextChargeAt.After(now) {
+				sub.planned = sub.NextChargeAt
+			}
+			sub.NextChargeAt = &now
 		}
 	})
 	if err != nil {
@@ -285,6 +298,10 @@ func (e *Engine) collect(ctx context.Context, sub *Subscription, p *Payment) (*s
 			return &sumup.Checkout{Status: sumup.Expired}, nil, nil
 		}
 		co, err := e.api.CreateCheckout(ctx, e.checkout(sub, p))
+		if sumup.Refused(err) { // rien n'est créé, rien ne sera débité
+			e.log.Error("abonnement : SumUp refuse le paiement", "owner", sub.Owner, "payment", p.ID, "err", err)
+			return &sumup.Checkout{Status: sumup.Expired}, nil, nil
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -293,6 +310,10 @@ func (e *Engine) collect(ctx context.Context, sub *Subscription, p *Payment) (*s
 		}
 	}
 	co, err := e.api.Checkout(ctx, p.CheckoutID)
+	if sumup.NotFound(err) && e.now().Sub(p.CreatedAt) > chargeTTL {
+		e.log.Error("abonnement : checkout disparu chez SumUp", "owner", sub.Owner, "payment", p.ID, "checkout", p.CheckoutID)
+		return &sumup.Checkout{ID: p.CheckoutID, Status: sumup.Expired}, nil, nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -414,7 +435,9 @@ func (e *Engine) refused(ctx context.Context, sub *Subscription, p *Payment) err
 		return e.closePayment(ctx, p, Failed)
 	}
 	// Terminé : premier débit refusé, résilié, ou essais épuisés.
-	over := sub.Status == Starting || sub.CancelAtEnd || sub.Attempts >= len(e.cfg.Retries)
+	planned := sub.planned
+	sub.planned = nil
+	over := sub.Status == Starting || sub.CancelAtEnd || (planned == nil && sub.Attempts >= len(e.cfg.Retries))
 	old := *sub
 	err := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if p != nil {
@@ -424,6 +447,10 @@ func (e *Engine) refused(ctx context.Context, sub *Subscription, p *Payment) err
 		}
 		if over || !sub.Live() {
 			return nil
+		}
+		if planned != nil { // essai d'une nouvelle carte, en plus de ceux prévus
+			sub.NextChargeAt = planned
+			return save(tx, sub)
 		}
 		next := e.now().Add(e.cfg.Retries[sub.Attempts])
 		sub.Status, sub.NextChargeAt = PastDue, &next
@@ -468,7 +495,9 @@ func (e *Engine) abandon(ctx context.Context, sub *Subscription, p *Payment) err
 	co := &sumup.Checkout{Status: sumup.Expired}
 	if p.CheckoutID != "" {
 		var err error
-		if co, err = e.api.Checkout(ctx, p.CheckoutID); err != nil {
+		if co, err = e.api.Checkout(ctx, p.CheckoutID); sumup.NotFound(err) {
+			return e.closePayment(ctx, p, Expired)
+		} else if err != nil {
 			return err
 		}
 		if co.Processing() && co.Status == sumup.Pending {

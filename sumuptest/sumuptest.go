@@ -40,6 +40,8 @@ type Mode struct {
 	LoseAnswer bool // encaisse, mais coupe la connexion avant de répondre
 	NeedsPayer bool // la banque exige le client (3-D Secure)
 	Processing bool // la banque ne répond pas encore : PENDING
+	NoCheckout int  // code rendu à toute création de checkout
+	LoseCard   bool // le client remplit le formulaire, mais aucune carte n'est gardée
 }
 
 const (
@@ -84,6 +86,9 @@ func (s *Server) Status(id string) string {
 	return ""
 }
 
+// Forget fait disparaître un checkout : SumUp répond 404.
+func (s *Server) Forget(id string) { s.mu.Lock(); defer s.mu.Unlock(); delete(s.checkouts, id) }
+
 // Fill remplit le formulaire d'un checkout, comme le ferait le client : il paie,
 // ou enregistre une nouvelle carte.
 func (s *Server) Fill(id string) {
@@ -96,6 +101,9 @@ func (s *Server) Fill(id string) {
 	}
 	c.status = sumup.Paid
 	if c.purpose == sumup.PurposeSetup {
+		if s.mode.LoseCard {
+			return
+		}
 		s.n++
 		c.token = fmt.Sprintf("card-%d", s.n)
 		s.cards[c.customer] = append(s.cards[c.customer], c.token)
@@ -165,6 +173,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		s.cards[parts[2]] = kept
 	case r.Method == http.MethodPost && r.URL.Path == "/v0.1/checkouts":
+		if s.mode.NoCheckout != 0 {
+			fail(s.mode.NoCheckout, "REJECTED")
+			return
+		}
 		if in.Merchant != Merchant || in.Reference == "" || len(in.Reference) > 64 {
 			fail(http.StatusBadRequest, "INVALID")
 			return

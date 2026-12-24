@@ -53,6 +53,9 @@ compte). `Hooks.Quote` calcule le montant de chaque échéance si le prix varie.
 - Une panne, une clé révoquée ou une limite de requêtes n'est jamais un refus de carte,
   quelle que soit sa durée.
 - Un refus ferme le checkout chez SumUp avant l'essai suivant.
+- Aucun paiement ne reste bloqué sans fin : un checkout refusé à la création, ou disparu
+  chez SumUp depuis un jour, compte comme un refus.
+- Une nouvelle carte est essayée aussitôt, sans repousser la fin prévue si elle est refusée.
 - Un paiement et ses effets dans l'app s'appliquent une seule fois, ensemble.
 - Une opération à la fois par client, même entre plusieurs processus (verrou en base).
 - Enregistrer une carte n'est jamais un paiement : `Hooks.Paid` n'est pas appelé.

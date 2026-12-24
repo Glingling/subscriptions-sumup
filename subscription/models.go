@@ -61,6 +61,8 @@ type Subscription struct {
 	LockUntil *time.Time `json:"-"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
+
+	planned *time.Time // essai prévu avant qu'une nouvelle carte soit essayée
 }
 
 func (Subscription) TableName() string { return "billing_subscriptions" }
