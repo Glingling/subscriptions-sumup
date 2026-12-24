@@ -198,11 +198,12 @@ func (e *Engine) emit(ctx context.Context, ev Event) {
 // Get rend l'abonnement d'un propriétaire ; Status vaut None s'il n'y en a pas.
 func (e *Engine) Get(ctx context.Context, owner string) (*Subscription, error) {
 	var s Subscription
-	err := e.db.WithContext(ctx).Where("owner = ?", owner).Take(&s).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	// Find plutôt que Take : GORM journalise une ligne absente comme une erreur.
+	res := e.db.WithContext(ctx).Where("owner = ?", owner).Limit(1).Find(&s)
+	if res.Error == nil && res.RowsAffected == 0 {
 		return &Subscription{Owner: owner, Customer: e.cfg.CustomerID(owner), Status: None}, nil
 	}
-	return &s, err
+	return &s, res.Error
 }
 
 // Payments rend les paiements d'un propriétaire, du plus récent au plus ancien.
@@ -214,11 +215,11 @@ func (e *Engine) Payments(ctx context.Context, owner string) ([]Payment, error) 
 // payment rend nil si aucun paiement ne correspond.
 func (e *Engine) payment(ctx context.Context, where string, args ...any) (*Payment, error) {
 	var p Payment
-	err := e.db.WithContext(ctx).Where(where, args...).Order("created_at, id").Take(&p).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+	res := e.db.WithContext(ctx).Where(where, args...).Order("created_at, id").Limit(1).Find(&p)
+	if res.Error != nil || res.RowsAffected == 0 {
+		return nil, res.Error
 	}
-	return &p, err
+	return &p, nil
 }
 
 // locked fait passer une seule opération à la fois sur un propriétaire, y compris
