@@ -53,7 +53,7 @@ func open(t *testing.T) *gorm.DB {
 			t.Fatal(err)
 		}
 		raw, _ := db.DB()
-		raw.SetMaxOpenConns(1) // comme tutela : une requête hors transaction bloquerait
+		raw.SetMaxOpenConns(1) // une seule connexion : une requête hors transaction bloquerait
 		t.Cleanup(func() { raw.Close() })
 		return db
 	}
