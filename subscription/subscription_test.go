@@ -291,7 +291,6 @@ func TestRefusalClosesTheCheckout(t *testing.T) {
 		w.ok(err)
 		w.api.Fill(f.CheckoutID)
 		w.ok(w.e.Notified(ctx, f.CheckoutID))
-		w.ok(w.tick())
 		w.expect(subscription.Active, 2, "card paid refused card paid")
 		if c := w.api.Cards("test-alice"); len(c) != 1 || c[0] != w.sub().CardToken {
 			t.Fatalf("cartes %v", c)

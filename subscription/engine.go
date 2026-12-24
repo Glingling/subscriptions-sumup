@@ -90,12 +90,15 @@ func (e *Engine) sync(ctx context.Context, p *Payment, wait bool) (string, error
 			}
 		}
 		status = p.Status
-		if p.Kind != KindCard || p.Offer == nil || p.Status != Paid {
+		if p.Kind != KindCard || p.Status != Paid || (p.Offer == nil && sub.Status != PastDue) {
 			return nil
 		}
-		// Carte gardée : la première période est débitée tout de suite.
+		// Carte gardée : la première période, ou le retard, est débité tout de suite.
 		if err := e.advance(ctx, sub, true); err != nil {
 			e.log.Warn("abonnement : premier débit à reprendre", "owner", sub.Owner, "err", err)
+		}
+		if p.Offer == nil { // la carte est changée, quoi que donne le débit
+			return nil
 		}
 		switch sub.Status {
 		case Active:
