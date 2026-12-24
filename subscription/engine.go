@@ -8,7 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/Glingling/sumup"
+	"github.com/Glingling/subscriptions-sumup"
 )
 
 func (e *Engine) addPayment(ctx context.Context, sub *Subscription, p *Payment) error {

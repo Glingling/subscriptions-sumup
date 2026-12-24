@@ -1,4 +1,4 @@
-module github.com/Glingling/sumup
+module github.com/Glingling/subscriptions-sumup
 
 go 1.24.0
 

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Glingling/sumup"
+	"github.com/Glingling/subscriptions-sumup"
 )
 
 type checkout struct {

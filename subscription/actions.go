@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Glingling/sumup"
+	"github.com/Glingling/subscriptions-sumup"
 )
 
 // Form est un formulaire SumUp à montrer au client : CheckoutID pour le widget,

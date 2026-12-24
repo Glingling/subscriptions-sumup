@@ -27,7 +27,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/Glingling/sumup"
+	"github.com/Glingling/subscriptions-sumup"
 )
 
 var (

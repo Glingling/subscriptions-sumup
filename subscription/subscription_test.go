@@ -18,8 +18,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/Glingling/sumup/subscription"
-	"github.com/Glingling/sumup/sumuptest"
+	"github.com/Glingling/subscriptions-sumup/subscription"
+	"github.com/Glingling/subscriptions-sumup/sumuptest"
 )
 
 var ctx = context.Background()

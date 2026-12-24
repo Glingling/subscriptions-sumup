@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Glingling/sumup"
-	"github.com/Glingling/sumup/sumuptest"
+	"github.com/Glingling/subscriptions-sumup"
+	"github.com/Glingling/subscriptions-sumup/sumuptest"
 )
 
 func TestMajorAndCents(t *testing.T) {

@@ -1,6 +1,12 @@
-# sumup
+# subscriptions-sumup
 
 Client SumUp et moteur d'abonnements en Go, sur GORM (Postgres ou SQLite).
+
+Projet indépendant, non affilié à SumUp. SumUp est une marque de son propriétaire.
+
+```bash
+go get github.com/Glingling/subscriptions-sumup
+```
 
 | Paquet | Rôle |
 | --- | --- |
@@ -72,6 +78,8 @@ TEST_POSTGRES_DSN="host=… user=… …" go test ./...    # Postgres
 
 ## Mises à jour
 
+- v0.3.0 : le module s'appelle `github.com/Glingling/subscriptions-sumup` (avant :
+  `github.com/Glingling/sumup`). Les paquets gardent leur nom, seuls les imports changent.
 - v0.2.0 : `billing_subscriptions` gagne `planned_charge_at timestamptz`. `Migrate`
   l'ajoute ; avec ses propres migrations SQL, l'ajouter avant de déployer.
 
