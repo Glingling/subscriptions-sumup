@@ -98,6 +98,8 @@ type Event struct {
 	Payment *Payment
 	// Unpaid : terminé faute de paiement, et non par une résiliation.
 	Unpaid bool
+	// FirstCharge : le premier débit est refusé, l'abonnement n'a jamais démarré.
+	FirstCharge bool
 }
 
 type Config struct {
@@ -210,6 +212,19 @@ func (e *Engine) Get(ctx context.Context, owner string) (*Subscription, error) {
 func (e *Engine) Payments(ctx context.Context, owner string) ([]Payment, error) {
 	var out []Payment
 	return out, e.db.WithContext(ctx).Where("owner = ?", owner).Order("created_at DESC, id").Find(&out).Error
+}
+
+// PaymentByCheckout retrouve un paiement par l'identifiant de son checkout, celui
+// que connaît le navigateur. ErrUnknownPayment s'il n'est pas à ce propriétaire.
+func (e *Engine) PaymentByCheckout(ctx context.Context, owner, checkoutID string) (*Payment, error) {
+	if owner == "" || checkoutID == "" {
+		return nil, ErrUnknownPayment
+	}
+	p, err := e.payment(ctx, "checkout_id = ? AND owner = ?", checkoutID, owner)
+	if err == nil && p == nil {
+		err = ErrUnknownPayment
+	}
+	return p, err
 }
 
 // payment rend nil si aucun paiement ne correspond.

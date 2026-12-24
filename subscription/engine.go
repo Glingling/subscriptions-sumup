@@ -296,19 +296,24 @@ func (e *Engine) collect(ctx context.Context, sub *Subscription, p *Payment) (*s
 	if err != nil {
 		return nil, nil, err
 	}
-	ttl := chargeTTL
+	ttl, since := chargeTTL, p.CreatedAt
 	if p.Present {
 		ttl = payerTTL
 	}
-	stop := canceled || sub.CardToken == "" || e.now().Sub(p.CreatedAt) > ttl
+	if p.Kind == KindRenewal {
+		// Seul le silence de la banque compte, pas une panne avant le débit.
+		since = e.now()
+		if p.SubmittedAt != nil {
+			since = *p.SubmittedAt
+		}
+	}
+	stop := canceled || sub.CardToken == "" || e.now().Sub(since) > ttl
 	if co.Status == sumup.Pending && !co.Processing() && !stop {
 		if p.Present && p.SubmittedAt != nil {
 			return co, nil, nil // le client est chez sa banque
 		}
 		if p.Present {
-			now := e.now()
-			p.SubmittedAt = &now
-			if err := e.db.WithContext(ctx).Model(&Payment{}).Where("id = ?", p.ID).Update("submitted_at", now).Error; err != nil {
+			if err := e.submitted(ctx, p); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -327,11 +332,20 @@ func (e *Engine) collect(ctx context.Context, sub *Subscription, p *Payment) (*s
 			return nil, nil, cerr // panne ou réglage : on reprendra
 		}
 	}
+	if co.Status == sumup.Pending && !stop && p.SubmittedAt == nil {
+		return co, nil, e.submitted(ctx, p) // la banque a un jour pour répondre
+	}
 	if co.Status == sumup.Paid || (co.Status == sumup.Pending && !stop) {
 		return co, nil, nil
 	}
 	co, err = e.closeCheckout(ctx, p.CheckoutID)
 	return co, nil, err
+}
+
+func (e *Engine) submitted(ctx context.Context, p *Payment) error {
+	now := e.now()
+	p.SubmittedAt = &now
+	return e.db.WithContext(ctx).Model(&Payment{}).Where("id = ?", p.ID).Update("submitted_at", now).Error
 }
 
 // renew ouvre la période payée par une échéance.
@@ -445,7 +459,7 @@ func (e *Engine) end(ctx context.Context, sub *Subscription, unpaid bool) error 
 	if token != "" {
 		e.forget(ctx, sub.Customer, token)
 	}
-	e.emit(ctx, Event{Kind: EventEnded, Sub: *sub, Unpaid: unpaid})
+	e.emit(ctx, Event{Kind: EventEnded, Sub: *sub, Unpaid: unpaid, FirstCharge: unpaid && old.Status == Starting})
 	return nil
 }
 

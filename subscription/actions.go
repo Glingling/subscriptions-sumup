@@ -219,7 +219,10 @@ func (e *Engine) Close(ctx context.Context, owner string) error {
 }
 
 // Confirm relit un paiement chez SumUp, au retour du client. Pour un abonnement,
-// Paid veut dire que la carte est gardée et la première période payée.
+// Paid veut dire que la carte est gardée et la première période payée. S'il reste
+// Pending alors que le Payment relu est Paid, la carte est gardée et le premier
+// débit attend la banque. Après ChangeCard, seule la carte est concernée : l'état
+// d'un éventuel retard se lit avec Get.
 func (e *Engine) Confirm(ctx context.Context, owner, paymentID string) (string, error) {
 	p, err := e.payment(ctx, "id = ? AND owner = ?", paymentID, owner)
 	if err != nil {

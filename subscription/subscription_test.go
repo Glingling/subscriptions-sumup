@@ -103,6 +103,9 @@ func setup(t *testing.T, change func(*subscription.Config)) *world {
 			if ev.Unpaid {
 				k += "!"
 			}
+			if ev.FirstCharge {
+				k += "1"
+			}
 			w.events = append(w.events, k)
 		},
 	}}
@@ -270,6 +273,48 @@ func TestOutageIsNotARefusal(t *testing.T) {
 	}
 }
 
+// Au-delà d'un jour non plus, que la panne empêche de créer le checkout, de le
+// débiter, ou que le worker soit resté arrêté.
+func TestLongOutageIsNotARefusal(t *testing.T) {
+	for _, m := range []sumuptest.Mode{{Down: 401}, {Down: 503}, {Reject: 500}} {
+		for _, hours := range []int{25, 24 * 6} {
+			w := setup(t, nil)
+			w.subscribe()
+			w.at(2027, 2, 28, 11)
+			before := w.api.Checkouts()
+			w.api.Set(m)
+			_ = w.tick()
+			w.wait(time.Duration(hours) * time.Hour)
+			_ = w.tick()
+			w.wait(time.Hour)
+			w.api.Set(sumuptest.Mode{})
+			w.ok(w.tick())
+			w.expect(subscription.Active, 2, "card paid paid")
+			if s := w.sub(); s.Attempts != 0 || w.api.Checkouts()-before != 1 {
+				t.Fatalf("%+v %d h : %+v, %d checkouts", m, hours, s, w.api.Checkouts()-before)
+			}
+		}
+	}
+}
+
+// Après une longue panne, la banque a de nouveau un jour entier pour répondre.
+func TestSilentBankAfterALongOutage(t *testing.T) {
+	w := setup(t, nil)
+	w.subscribe()
+	w.at(2027, 2, 28, 11)
+	w.api.Set(sumuptest.Mode{Down: 503})
+	_ = w.tick()
+	w.wait(48 * time.Hour)
+	w.api.Set(sumuptest.Mode{Processing: true})
+	w.ok(w.tick())
+	w.wait(12 * time.Hour)
+	w.ok(w.tick())
+	w.expect(subscription.Active, 1, "card paid")
+	w.wait(13 * time.Hour)
+	w.ok(w.tick())
+	w.expect(subscription.PastDue, 1, "card paid refused")
+}
+
 // Refus sans FAILED, ou banque qui exige le client : le checkout est fermé avant
 // l'essai suivant.
 func TestRefusalClosesTheCheckout(t *testing.T) {
@@ -321,7 +366,22 @@ func TestFirstChargeRefused(t *testing.T) {
 	if st, err := w.e.Confirm(ctx, "alice", f.PaymentID); err != nil || st != subscription.Failed {
 		t.Fatalf("%s %v", st, err)
 	}
-	w.expect(subscription.Ended, 0, "card ended!")
+	w.expect(subscription.Ended, 0, "card ended!1")
+}
+
+func TestPaymentByCheckout(t *testing.T) {
+	w := setup(t, nil)
+	f, err := w.e.Subscribe(ctx, "alice", "", monthly)
+	w.ok(err)
+	p, err := w.e.PaymentByCheckout(ctx, "alice", f.CheckoutID)
+	if err != nil || p.ID != f.PaymentID {
+		t.Fatalf("%+v %v", p, err)
+	}
+	for _, q := range [][2]string{{"bob", f.CheckoutID}, {"alice", "inconnu"}, {"alice", ""}} {
+		if p, err := w.e.PaymentByCheckout(ctx, q[0], q[1]); p != nil || !errors.Is(err, subscription.ErrUnknownPayment) {
+			t.Fatalf("%v : %+v %v", q, p, err)
+		}
+	}
 }
 
 // L'app n'arrive pas à appliquer un paiement : tout est annulé, puis repris.

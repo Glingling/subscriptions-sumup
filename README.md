@@ -50,7 +50,8 @@ compte). `Hooks.Quote` calcule le montant de chaque échéance si le prix varie.
 - Un paiement est noté en base avant d'être demandé, et passe par un seul checkout,
   encaissable une seule fois. Une coupure se reprend sans risque de double débit.
 - L'état est toujours relu chez SumUp. Le webhook n'est pas signé : il sert de signal.
-- Une panne, une clé révoquée ou une limite de requêtes n'est jamais un refus de carte.
+- Une panne, une clé révoquée ou une limite de requêtes n'est jamais un refus de carte,
+  quelle que soit sa durée.
 - Un refus ferme le checkout chez SumUp avant l'essai suivant.
 - Un paiement et ses effets dans l'app s'appliquent une seule fois, ensemble.
 - Une opération à la fois par client, même entre plusieurs processus (verrou en base).

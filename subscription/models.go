@@ -99,7 +99,7 @@ type Payment struct {
 	TransactionID   string     `gorm:"type:varchar(100);not null;default:''"`
 	TransactionCode string     `gorm:"type:varchar(64);not null;default:''"`
 	Present         bool       `gorm:"not null;default:false"` // le client est devant l'écran
-	SubmittedAt     *time.Time // débit demandé, client présent
+	SubmittedAt     *time.Time // débit reçu par SumUp, issue attendue
 	NextCheckAt     *time.Time // issue inconnue : à relire plus tard
 	PeriodStart     *time.Time // KindRenewal payé
 	PeriodEnd       *time.Time
